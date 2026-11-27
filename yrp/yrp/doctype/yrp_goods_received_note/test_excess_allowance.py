@@ -37,6 +37,7 @@ def _wo_grn(wo, from_wh, to_wh, item_variant, uom, qty):
 			"doctype": "YRP Goods Received Note",
 			"against": "YRP Work Order",
 			"against_id": wo.name,
+			"supplier_document_no": "_TEST-SUP-DOC",
 			"posting_date": nowdate(),
 			"posting_time": nowtime(),
 			"supplier": wo.supplier,
