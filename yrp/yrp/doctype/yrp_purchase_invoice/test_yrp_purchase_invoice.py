@@ -112,6 +112,7 @@ def _work_order_grn(wo, qty=5):
 	grn = frappe.get_doc(
 		{
 			"doctype": "YRP Goods Received Note",
+			"supplier_document_no": "_TEST-SUP-DOC",
 			"against": "YRP Work Order",
 			"against_id": wo.name,
 			"to_warehouse": frappe.db.get_value("Warehouse", {"supplier": wo.delivery_location}, "name"),
@@ -753,6 +754,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 			grn = frappe.get_doc(
 				{
 					"doctype": "YRP Goods Received Note",
+					"supplier_document_no": "_TEST-SUP-DOC",
 					"against": "Purchase Order",
 					"against_id": po.name,
 					"to_warehouse": warehouse,

@@ -121,6 +121,7 @@ def _make_parent_grn(wo, supplier_wh, delivery_wh, item_variant, uom, received_t
 	grn = frappe.get_doc(
 		{
 			"doctype": "YRP Goods Received Note",
+			"supplier_document_no": "_TEST-SUP-DOC",
 			"against": "YRP Work Order",
 			"against_id": wo.name,
 			"posting_date": nowdate(),
@@ -237,6 +238,7 @@ class TestReworkFlow(FrappeTestCase):
 		grn = frappe.get_doc(
 			{
 				"doctype": "YRP Goods Received Note",
+				"supplier_document_no": "_TEST-SUP-DOC",
 				"against": "YRP Work Order",
 				"against_id": rework_wo.name,
 				"delivery_challan": dc.name,
