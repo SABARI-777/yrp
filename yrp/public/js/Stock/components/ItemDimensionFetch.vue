@@ -26,7 +26,7 @@
                                 <td>{{ item1_index + 1 }}</td>
                                 <td>{{ j.name }}</td>
                                 <td v-for="dim in visible_dimensions" :key="dim.fieldname">{{ (j.dimensions || {})[dim.fieldname] }}</td>
-                                <td v-for="attr in i.attributes" :key="attr">{{ j.attributes[attr] }}</td>
+                                <td v-for="attr in i.attributes" :key="attr">{{ attributeDisplay(j, attr) }}</td>
                                 <td v-for="(attr, key) in j.values" :key="key">
                                     <div v-if="attr">
                                         <input v-if="inline_qty_edit && edit"
@@ -99,7 +99,7 @@
                                 <td>{{ item1_index + 1 }}</td>
                                 <td>{{ j.name }}</td>
                                 <td v-for="dim in visible_dimensions" :key="dim.fieldname">{{ (j.dimensions || {})[dim.fieldname] }}</td>
-                                <td v-for="attr in i.attributes" :key="attr">{{ j.attributes[attr] }}</td>
+                                <td v-for="attr in i.attributes" :key="attr">{{ attributeDisplay(j, attr) }}</td>
                                 <td>
                                     <input v-if="inline_qty_edit && edit && j.values && j.values['default']"
                                            class="form-control form-control-sm"
@@ -215,6 +215,7 @@
 
 <script setup>
 import { protectAttributeAutocomplete } from "../../utils/attributeAutocomplete.js";
+import { attributeDisplay } from "../attributeDisplay.mjs";
 import { SelectionFooter, useRowSelection, vEnterSubmits, vEntryTable } from "../../utils/entryGrid.js";
 import { ref, onMounted, computed, nextTick } from 'vue';
 
