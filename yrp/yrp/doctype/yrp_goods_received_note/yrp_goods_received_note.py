@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from frappe.utils import flt, get_datetime
 
 from yrp.stock.job_worker_variant import get_job_worker_stock_variant
-from yrp.stock.shortage import StockShortageReport
+from yrp.stock.shortage import StockShortageReport, get_stock_qty_precision, get_stock_shortage
 from yrp.stock.utils import get_combine_datetime
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_apply_dimension_values_to_rows,
@@ -20,6 +20,8 @@ from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_update_work_order_correction_status,
 	_update_work_order_sre_delivered_qty,
 	_update_work_order_status,
+	get_return_gain_allowance,
+	get_return_gain_tolerance,
 )
 
 QTY_TOLERANCE = 0.0001
@@ -1141,9 +1143,15 @@ def _validate_return_quantities(grn):
 				"item": stock_variant,
 				"stock_qty": 0.0,
 				"dimensions": source_dimensions,
+				"rows": [],
+				"gain_allowances": {},
 			},
 		)
 		bucket["stock_qty"] += stock_qty
+		bucket["rows"].append(row)
+		bucket["gain_allowances"][deliverable.name] = get_return_gain_allowance(
+			flt(deliverable.qty) - flt(deliverable.pending_quantity)
+		) * (flt(row.conversion_factor) or 1)
 
 	for dc_item_name, return_qty in requested_by_dc_item.items():
 		dc_item = dc_items[dc_item_name]
@@ -1157,14 +1165,22 @@ def _validate_return_quantities(grn):
 				)
 			)
 
+	tolerance = f"{get_return_gain_tolerance():g}"
 	for deliverable_name, return_qty in requested_by_deliverable.items():
 		deliverable = deliverables[deliverable_name]
 		net_delivered = flt(deliverable.qty) - flt(deliverable.pending_quantity)
 		unconsumed = max(net_delivered - flt(deliverable.stock_update), 0)
-		if return_qty > unconsumed + QTY_TOLERANCE:
+		allowed_max = unconsumed + get_return_gain_allowance(net_delivered)
+		if return_qty > allowed_max + QTY_TOLERANCE:
 			frappe.throw(
-				_("Return qty {0} exceeds unconsumed qty {1} for {2}.").format(
-					flt(return_qty), flt(unconsumed), deliverable.item_variant
+				_(
+					"Return qty {0} exceeds the allowed max {1} for {2}: unconsumed qty {3} plus Return Gain Tolerance {4}%."
+				).format(
+					flt(return_qty),
+					flt(allowed_max, 3),
+					deliverable.item_variant,
+					flt(unconsumed),
+					tolerance,
 				)
 			)
 
@@ -1177,16 +1193,35 @@ def _validate_return_quantities(grn):
 			posting_time=grn.posting_time,
 			**bucket["dimensions"],
 		)
+		gain_allowance = sum(bucket["gain_allowances"].values())
 		report.add(
 			bucket["item"],
 			grn.from_warehouse,
 			available,
 			bucket["stock_qty"],
 			_(" (return stock)"),
+			hint=_("Return Gain Tolerance {0}% allows {1} above the balance.").format(
+				tolerance, flt(gain_allowance, 3)
+			)
+			if gain_allowance
+			else "",
+			shortage=get_stock_shortage(flt(available) + gain_allowance, bucket["stock_qty"]),
 			dimensions=bucket["dimensions"],
 			as_of=get_combine_datetime(grn.posting_date, grn.posting_time),
 		)
+		set_return_gain_quantities(bucket["rows"], available)
 	report.throw()
+
+
+def set_return_gain_quantities(rows, available):
+	"""Split each row into stock taken from the job worker and gain above its balance."""
+	precision = get_stock_qty_precision()
+	remaining = max(flt(available), 0)
+	for row in rows:
+		stock_qty = flt(row.stock_qty) or flt(row.quantity)
+		taken = min(stock_qty, remaining)
+		remaining -= taken
+		row.gain_qty = max(flt(stock_qty - taken, precision), 0)
 
 
 def _update_returned_deliverables(grn, *, cancel):
@@ -1321,28 +1356,36 @@ def _return_stock_ledger_entries(grn):
 			outgoing[fieldname] = source_dimensions.get(fieldname)
 		outgoing["item"] = get_job_worker_stock_variant(grn, outgoing["item"])
 		rate = _get_return_source_rate(grn, row)
+		gain_qty = flt(row.get("gain_qty"))
+		transferred_qty = flt(stock_qty - gain_qty, get_stock_qty_precision()) if gain_qty else stock_qty
 		transfer_key = f"Goods Received Note Return:{grn.name}:{row.name}"
-		entries.extend(
-			[
-				{
-					**outgoing,
-					"warehouse": grn.from_warehouse,
-					"qty": -stock_qty,
-					"rate": 0,
-					"outgoing_rate": flt(rate),
-					"_transfer_key": transfer_key,
-					"_transfer_role": "outgoing",
-				},
-				{
-					**incoming,
-					"warehouse": grn.to_warehouse,
-					"qty": stock_qty,
-					"rate": flt(rate),
-					"_transfer_key": transfer_key,
-					"_transfer_role": "incoming",
-				},
-			]
-		)
+		if transferred_qty > 0:
+			entries.extend(
+				[
+					{
+						**outgoing,
+						"warehouse": grn.from_warehouse,
+						"qty": -transferred_qty,
+						"rate": 0,
+						"outgoing_rate": flt(rate),
+						"_transfer_key": transfer_key,
+						"_transfer_role": "outgoing",
+					},
+					{
+						**incoming,
+						"warehouse": grn.to_warehouse,
+						"qty": transferred_qty,
+						"rate": flt(rate),
+						"_transfer_key": transfer_key,
+						"_transfer_role": "incoming",
+					},
+				]
+			)
+		if gain_qty > 0:
+			gain_rate = flt(rate) or get_delivery_challan_material_rate(delivery_challan, row)
+			entries.append(
+				{**incoming, "warehouse": grn.to_warehouse, "qty": gain_qty, "rate": flt(gain_rate)}
+			)
 	return entries
 
 
