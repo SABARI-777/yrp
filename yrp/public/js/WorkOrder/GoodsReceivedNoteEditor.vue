@@ -129,6 +129,7 @@ import {
 	lotChoicesForEntry,
 	buildLogicalReceiptRows,
 	buildReceiptRowKey,
+	getReceiptAttributeLabels,
 	removeSplitSources,
 	setSplitComment,
 	setSplitQuantity,
@@ -248,17 +249,7 @@ function rowMeta(row) {
             parts.push(`${dimensionLabel(fieldname)}: ${value}`);
         }
     }
-    for (const fieldname of row.attributeFields || []) {
-        const value = row.attributes[fieldname];
-        if (value) {
-            parts.push(value);
-        }
-    }
-    const setColour = row.setCombination?.major_colour;
-    const setPart = row.setCombination?.major_part;
-    if (setColour || setPart) {
-        parts.push(`Set: ${[setColour, setPart].filter(Boolean).join(' / ')}`);
-    }
+    parts.push(...getReceiptAttributeLabels(row));
     return parts.join(' | ');
 }
 
